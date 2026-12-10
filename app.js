@@ -1181,7 +1181,7 @@ const C = {
     if (j?.app !== 'auditor-campo' || !j.data) { toast('El archivo no es un respaldo de esta app'); return; }
     if (!await confirmDlg('¿Restaurar respaldo?', `Se reemplazarán los datos actuales por los del respaldo del ${fmtTs(Date.parse(j.exportedAt))} (${j.data.audits.length} auditorías).`, 'Restaurar', true)) return;
     for (const s of ['audits', 'photos', 'sites', 'templates', 'meta']) { await dbClear(s); for (const o of j.data[s] || []) await dbPut(s, o); }
-    S.photos.clear(); await load(); applyTheme(); go('inicio'); toast('Datos restaurados');
+    S.photos.clear(); await load(); S.set.activated = true; await dbPut('meta', S.set); applyTheme(); go('inicio'); toast('Datos restaurados');
   }
 };
 
@@ -1192,6 +1192,31 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if (el) I[el.dataset.in]?.(el, e); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-ch]'); if (el) C[el.dataset.ch]?.(el, e); });
 
+
+/* ---------- activación ---------- */
+const ACT_HASHES = ['246fe5ca81d00e1efbd3474fbd3396b2f302f828d9d8f26eebdc109277dfa55d'];
+async function actHash(code) { const n = code.toUpperCase().replace(/[^A-Z0-9]/g, ''); const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('act-' + n)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+function activationGate() {
+  return new Promise(res => {
+    document.body.classList.add('hide-nav');
+    $('#view').innerHTML = `<div style="max-width:420px;margin:12vh auto 0;text-align:center">
+      <img src="icons/icon-192.png" alt="" style="width:84px;height:84px;border-radius:22px">
+      <h1 style="margin-top:16px">Auditor de Campo</h1>
+      <p class="muted">Esta app es de uso privado. Ingresá el código de activación que te dieron.</p>
+      <form id="actf" class="card" style="text-align:left;margin-top:18px">
+        <label class="f" style="margin-top:0"><span>Código de activación</span><input name="c" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:2px"></label>
+        <div id="actmsg" class="small" style="color:var(--bad);min-height:20px;margin-top:6px"></div>
+        <button class="btn block">Activar</button>
+      </form></div>`;
+    $('#actf').addEventListener('submit', async e => {
+      e.preventDefault();
+      const h = await actHash(e.target.c.value);
+      if (ACT_HASHES.includes(h)) { S.set.activated = true; await dbPut('meta', S.set); document.body.classList.remove('hide-nav'); res(); }
+      else { $('#actmsg').textContent = 'Código incorrecto. Revisalo e intentá de nuevo.'; navigator.vibrate?.(150); }
+    });
+  });
+}
+
 /* ---------- inicio ---------- */
 async function load() {
   const [audits, sites, templates, reports, set] = await Promise.all([dbAll('audits'), dbAll('sites'), dbAll('templates'), dbAll('reports'), dbGet('meta', 'settings')]);
@@ -1200,6 +1225,8 @@ async function load() {
 (async () => {
   try {
     await load();
+    applyTheme();
+    if (!S.set.activated) await activationGate();
     if (!S.set.seeded) await seed();
     navigator.storage?.persist?.();
   } catch (e) {
