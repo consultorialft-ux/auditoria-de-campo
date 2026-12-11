@@ -15,7 +15,7 @@ const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); retu
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const fmtDate = s => { if (!s) return '—'; const [y, m, d] = s.split('-').map(Number); return `${d} ${MES[m - 1]} ${y}`; };
 const fmtTs = ts => { const d = new Date(ts); return `${fmtDate(ymd(d))}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const fmtSize = b => !b ? '0 KB' : b > 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -532,6 +532,7 @@ V.mas = () => {
     ${m('plantillas', 'list', 'Plantillas de checklist', 'Crear, duplicar, renombrar o editar')}
     ${m('sitios', 'building', 'Sitios', 'Dirección, ciudad y contacto de cada sitio')}
     ${m('respaldo', 'save', 'Respaldo y restauración', 'Guardá una copia o restaurá desde un archivo')}
+    ${m('almacenamiento', 'save', 'Almacenamiento', 'Espacio usado y reservar más lugar')}
     ${m('bloqueo', 'lock', 'Bloqueo con PIN', S.set.pinHash ? 'Activado' : 'Pedir un PIN para abrir la app')}
     </div><div class="section-label">Ayuda</div><div class="menu">
     ${!isStandalone() ? `<div class="card" data-act="install">${ic('phone')}<div class="grow"><b>Instalar en el celular</b><div class="small muted">Agregar a la pantalla de inicio</div></div>${ic('chev')}</div>` : ''}
@@ -596,6 +597,36 @@ V.sitios = () => `${top('Sitios', 'mas')}
     <div class="small muted">${esc([s.address, s.city].filter(Boolean).join(', ') || 'Sin dirección')}</div>
     <div class="small muted">${esc([s.contact, s.phone].filter(Boolean).join(' · '))}${s.contact || s.phone ? ' · ' : ''}${plural(n, 'auditoría', 'auditorías')}</div></div>`;
   }).join('') || empty('building', 'Sin sitios', 'Los sitios se crean al iniciar una auditoría o desde acá.')}</div>`;
+
+
+V.almacenamiento = () => {
+  setTimeout(fillStorage, 0);
+  const repSize = S.reports.reduce((t, r) => t + (r.size || 0), 0);
+  return `${top('Almacenamiento', 'mas')}
+  <div class="card"><b>Espacio de la app</b>
+    <div id="stinfo" class="muted" style="margin-top:6px">Calculando…</div>
+    <div class="progress" style="margin:10px 0 6px"><i id="stbar" style="width:0%"></i></div>
+    <div id="stpers" class="small muted"></div>
+    <button class="btn block" style="margin-top:12px" data-act="persist">${ic('lock')}Reservar espacio permanente</button>
+  </div>
+  <div class="card" style="margin-top:12px"><b>Qué ocupa lugar</b>
+    <div class="switch"><span>Auditorías</span><b>${S.audits.length}</b></div>
+    <div class="switch"><span>Fotos</span><b>${S.audits.reduce((t, a) => t + a.findings.reduce((u, f) => u + f.photos.length, 0), 0)}</b></div>
+    <div class="switch"><span>PDF guardados</span><b>${S.reports.length} · ${fmtSize(repSize)}</b></div>
+    ${S.reports.length ? '<button class="btn danger block" style="margin-top:10px" data-act="clearReports">Borrar los PDF guardados</button>' : ''}
+  </div>
+  <p class="small muted">La app puede usar gran parte del espacio libre del teléfono (normalmente varios GB). Para liberar lugar: borrá los PDF guardados, bajá la calidad de fotos en <b>Personalizar</b> o, después de un respaldo, eliminá auditorías viejas.</p>`;
+};
+async function fillStorage() {
+  const el = $('#stinfo'); if (!el) return;
+  try {
+    const e = await navigator.storage.estimate();
+    el.innerHTML = `Usado: <b>${fmtSize(e.usage || 0)}</b> de <b>${fmtSize(e.quota || 0)}</b> disponibles para la app`;
+    $('#stbar').style.width = Math.max(1, (e.usage / e.quota) * 100) + '%';
+  } catch (x) { el.textContent = 'Este navegador no informa el espacio disponible.'; }
+  const p = await navigator.storage?.persisted?.();
+  $('#stpers').textContent = p ? 'Espacio permanente activado: el teléfono no borrará tus datos para liberar lugar.' : 'Espacio permanente sin activar: si el teléfono se queda sin lugar podría borrar datos. Activalo con el botón (o instalando la app).';
+}
 
 V.respaldo = () => `${top('Respaldo y restauración', 'mas')}
   <div class="card"><b>Último respaldo</b><div class="muted">${S.set.lastBackup ? fmtTs(S.set.lastBackup) : 'Nunca'}</div>
@@ -1136,6 +1167,14 @@ const A = {
       S.set.pinHash = await sha(v); await dbPut('meta', S.set); toast('Bloqueo activado'); render(); return true;
     });
   },
+  persist: async () => {
+    const ok = await navigator.storage?.persist?.();
+    toast(ok ? 'Espacio permanente activado' : 'El navegador no lo permitió todavía. Instalá la app y probá de nuevo.'); render();
+  },
+  clearReports: async () => {
+    if (!await confirmDlg('¿Borrar los PDF guardados?', 'Las auditorías no cambian; podés volver a generar los informes cuando quieras.', 'Borrar', true)) return;
+    await dbClear('reports'); S.reports = []; S._lastBlob = null; render(); toast('PDF borrados');
+  },
   offPin: async () => { if (!await confirmDlg('¿Desactivar el bloqueo?', 'La app se abrirá sin pedir PIN.', 'Desactivar')) return; S.set.pinHash = ''; await dbPut('meta', S.set); render(); }
 };
 
@@ -1211,7 +1250,7 @@ function activationGate() {
     $('#actf').addEventListener('submit', async e => {
       e.preventDefault();
       const h = await actHash(e.target.c.value);
-      if (ACT_HASHES.includes(h)) { S.set.activated = true; await dbPut('meta', S.set); document.body.classList.remove('hide-nav'); res(); }
+      if (ACT_HASHES.includes(h)) { S.set.activated = true; await dbPut('meta', S.set); navigator.storage?.persist?.(); document.body.classList.remove('hide-nav'); res(); }
       else { $('#actmsg').textContent = 'Código incorrecto. Revisalo e intentá de nuevo.'; navigator.vibrate?.(150); }
     });
   });
