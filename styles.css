@@ -182,3 +182,7 @@ canvas.sig{width:100%;height:180px;background:#fff;border:1px solid var(--line);
 .viewer{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center}
 .viewer img{max-width:100%;max-height:100%}
 .viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;color:#fff}
+.pdfview{position:fixed;inset:0;z-index:75;background:#2f3635;display:flex;flex-direction:column}
+.pvbar{display:flex;align-items:center;gap:4px;padding:calc(6px + env(safe-area-inset-top)) 6px 6px;background:var(--card);color:var(--ink);border-bottom:1px solid var(--line)}
+.pvpages{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.pvpages canvas{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);display:block}

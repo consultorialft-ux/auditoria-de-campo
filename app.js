@@ -520,7 +520,7 @@ V.informes = () => {
   <h2>Informes generados</h2>
   ${reps.length ? `<div class="list">${reps.map(x => `<div class="card"><div class="row" style="align-items:flex-start">${ic('pdf', 'style="color:var(--accent)"')}<div class="grow"><b>${esc(x.name)}</b>
       <div class="small muted">${plural(x.count, 'auditoría', 'auditorías')} · ${plural(x.findings, 'hallazgo', 'hallazgos')} · ${fmtSize(x.size)}</div><div class="small muted">Generado el ${fmtTs(x.createdAt)}</div></div></div>
-      <div class="row" style="margin-top:10px"><button class="btn sec grow" data-act="repShare" data-id="${x.id}">${ic('share')}Compartir</button><button class="btn line grow" data-act="repDown" data-id="${x.id}">${ic('save')}Descargar</button><button class="icon-btn" data-act="repDel" data-id="${x.id}" aria-label="Eliminar">${ic('trash')}</button></div></div>`).join('')}</div>`
+      <div class="row wrap" style="margin-top:10px"><button class="btn grow" data-act="repOpen" data-id="${x.id}">${ic('pdf')}Abrir</button><button class="btn sec grow" data-act="repShare" data-id="${x.id}">${ic('share')}Compartir</button><button class="btn line grow" data-act="repDown" data-id="${x.id}">${ic('save')}Descargar</button><button class="icon-btn" data-act="repDel" data-id="${x.id}" aria-label="Eliminar">${ic('trash')}</button></div></div>`).join('')}</div>`
     : empty('save', 'Todavía no generaste informes', 'Los PDF que generes quedan guardados acá para compartirlos de nuevo.')}`;
 };
 
@@ -538,6 +538,7 @@ V.mas = () => {
     ${!isStandalone() ? `<div class="card" data-act="install">${ic('phone')}<div class="grow"><b>Instalar en el celular</b><div class="small muted">Agregar a la pantalla de inicio</div></div>${ic('chev')}</div>` : ''}
     ${m('ayuda', 'help', 'Cómo se usa', 'Registrar, organizar, informar y exportar')}
     ${m('acerca', 'info', 'Acerca de y privacidad', 'Versión y qué pasa con tus datos')}
+    <div class="card" data-act="logout">${ic('lock')}<div class="grow"><b>Cerrar sesión</b><div class="small muted">Vuelve a pedir el código de activación</div></div></div>
     <div class="card" data-act="tipsOn">${ic('spark')}<div class="grow"><b>Mostrar consejos de nuevo</b><div class="small muted">Vuelve a mostrar los consejos del inicio</div></div></div>
     </div>`;
 };
@@ -671,7 +672,7 @@ async function hydrate(root) {
   for (const img of $$('img[data-ph]', root)) { const p = await getPhoto(img.dataset.ph); if (p) img.src = p.data; }
 }
 let lastRoute = '';
-addEventListener('hashchange', () => { closeSheet(); const r = location.hash; if (r.split('/')[0] !== lastRoute.split('/')[0]) scrollTo(0, 0); lastRoute = r; render(); });
+addEventListener('hashchange', () => { closeSheet(); $$('.pdfview').forEach(v => v._close()); $$('.viewer').forEach(v => v.parentNode && v.parentNode.removeChild(v)); const r = location.hash; if (r.split('/')[0] !== lastRoute.split('/')[0]) scrollTo(0, 0); lastRoute = r; render(); });
 const go = h => { if (location.hash.slice(1) === h) render(); else location.hash = h; };
 
 /* ---------- editor de hallazgos ---------- */
@@ -763,16 +764,16 @@ async function buildPdf(audits, o, progress) {
   const nf = Object.values(sevTotals).reduce((x, z) => x + z, 0);
 
   /* portada */
-  doc.setFillColor(...acc); doc.rect(0, 0, W, 70, 'F');
+  doc.setFillColor(...acc); doc.rect(0, 0, W, 48, 'F');
   if (S.set.logo && S.set.logoW) {
-    const k = Math.min(36 / S.set.logoW, 26 / S.set.logoH); const lw = S.set.logoW * k, lh = S.set.logoH * k;
-    doc.setFillColor(255, 255, 255); doc.roundedRect(W - M - lw - 6, 14, lw + 6, lh + 6, 2, 2, 'F');
-    try { doc.addImage(S.set.logo, imgFmt(S.set.logo), W - M - lw - 3, 17, lw, lh); } catch (e) { /* logo inválido */ }
+    const k = Math.min(36 / S.set.logoW, 24 / S.set.logoH); const lw = S.set.logoW * k, lh = S.set.logoH * k;
+    doc.setFillColor(255, 255, 255); doc.roundedRect(W - M - lw - 6, 9, lw + 6, lh + 6, 2, 2, 'F');
+    try { doc.addImage(S.set.logo, imgFmt(S.set.logo), W - M - lw - 3, 12, lw, lh); } catch (e) { /* logo inválido */ }
   }
-  font(10, 'normal', [255, 255, 255]); doc.text((S.set.org || 'Auditor de Campo').toUpperCase(), M, 22);
-  font(24, 'bold', [255, 255, 255]); doc.text(doc.splitTextToSize(o.title, CW - 50), M, 36);
-  font(11, 'normal', [255, 255, 255]); doc.text(o.subtitle, M, 60);
-  y = 82;
+  font(10, 'normal', [255, 255, 255]); doc.text((S.set.org || 'Auditor de Campo').toUpperCase(), M, 15);
+  font(22, 'bold', [255, 255, 255]); doc.text(doc.splitTextToSize(o.title, CW - 50)[0], M, 28);
+  font(11, 'normal', [255, 255, 255]); doc.text(doc.splitTextToSize(o.subtitle, CW - 50)[0], M, 39);
+  y = 56;
   kv([['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today())],
     ['Organización', S.set.org || '—'], ['Contacto', [S.set.phone, S.set.email].filter(Boolean).join(' · ') || '—'],
     ['Auditorías incluidas', String(audits.length)], ['Hallazgos', String(nf)]]);
@@ -803,7 +804,7 @@ async function buildPdf(audits, o, progress) {
   const estF = f => { font(10); const t = 14 + [f.description, f.location, f.action].filter(Boolean).reduce((x, v) => x + 5.5 + doc.splitTextToSize(String(v), CW - 5).length * 4.8, 0); return Math.min(t + (o.photos && f.photos.length ? PH_MAX + 4 : 0), BOT - M - 20); };
   for (let ai = 0; ai < audits.length; ai++) {
     const a = audits[ai]; progress && progress(ai + 1, audits.length); await sleep(10);
-    if (ai === 0 || y > BOT - 90) { doc.addPage(); y = M; }
+    if (y > BOT - 90) { doc.addPage(); y = M; }
     else { y += 6; doc.setDrawColor(...acc); doc.setLineWidth(0.6); doc.line(M, y, W - M, y); doc.setLineWidth(0.2); y += 6; }
     doc.setFillColor(...acc); doc.rect(M, y, 3, 18, 'F');
     font(9, 'normal', MUT); doc.text(`AUDITORÍA ${ai + 1} DE ${audits.length} · ${TYPES[a.type].l.toUpperCase()}`, M + 6, y + 4);
@@ -888,9 +889,9 @@ async function makeReport(audits, o, fileBase) {
     try { await dbPut('reports', rep); S.reports.push(rep); } catch (e) { /* sin espacio: se entrega igual */ }
     closeSheet();
     openSheet(`<h3>Informe listo</h3><p class="muted">${esc(rep.filename)} · ${fmtSize(blob.size)}</p>
-      <div class="stack" style="margin-top:14px"><button class="btn block" data-act="repShare" data-id="${rep.id}">${ic('share')}Compartir (WhatsApp, correo…)</button>
-      <button class="btn sec block" data-act="repDown" data-id="${rep.id}">${ic('save')}Descargar</button>
-      ${/android/i.test(navigator.userAgent) ? '' : `<button class="btn line block" data-act="repOpen" data-id="${rep.id}">${ic('pdf')}Ver</button>`}
+      <div class="stack" style="margin-top:14px"><button class="btn block" data-act="repOpen" data-id="${rep.id}">${ic('pdf')}Abrir</button><button class="btn sec block" data-act="repShare" data-id="${rep.id}">${ic('share')}Compartir (WhatsApp, correo…)</button>
+      <button class="btn line block" data-act="repDown" data-id="${rep.id}">${ic('save')}Descargar</button>
+      
       <button class="btn ghost block" data-act="close">Cerrar</button></div>`, { dialog: true });
     S._lastBlob = { id: rep.id, blob, filename: rep.filename };
     if (curRoute() === 'informes') render();
@@ -913,6 +914,44 @@ async function repBlob(id) {
   if (S._lastBlob?.id === id) return S._lastBlob;
   const r = S.reports.find(x => x.id === id) || await dbGet('reports', id);
   return r && { blob: r.blob, filename: r.filename, name: r.name };
+}
+
+/* ---------- visor de PDF dentro de la app ---------- */
+let pdfjsP;
+function loadPdfjs() {
+  return pdfjsP || (pdfjsP = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'pdfjs/pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js'; res(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsP = null; rej(new Error('no se pudo cargar el visor')); };
+    document.head.appendChild(sc);
+  }));
+}
+async function viewPdf(blob, filename) {
+  const ov = document.createElement('div'); ov.className = 'pdfview';
+  ov.innerHTML = `<div class="pvbar"><button class="back" data-x>${ic('back')}Cerrar</button><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(filename)}</b><button class="icon-btn" data-sh aria-label="Compartir">${ic('share')}</button><button class="icon-btn" data-dl aria-label="Descargar">${ic('save')}</button></div><div class="pvpages"><p style="text-align:center;padding:40px;color:#fff">Abriendo…</p></div>`;
+  document.body.appendChild(ov);
+  let task = null, closed = false;
+  ov._close = () => { closed = true; if (ov.parentNode) ov.parentNode.removeChild(ov); try { if (task) task.destroy(); } catch (e) { /* nada */ } };
+  ov.querySelector('[data-x]').onclick = ov._close;
+  ov.querySelector('[data-sh]').onclick = () => shareBlob(blob, filename, filename);
+  ov.querySelector('[data-dl]').onclick = () => { downloadBlob(blob, filename); toast('Descargando ' + filename); };
+  const box = ov.querySelector('.pvpages');
+  try {
+    const lib = await loadPdfjs();
+    task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+    const pdf = await task.promise; if (closed) return;
+    box.innerHTML = '';
+    const cw = Math.min(box.clientWidth - 16, 900);
+    for (let i = 1; i <= pdf.numPages && !closed; i++) {
+      const page = await pdf.getPage(i), v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(cw * Math.min(devicePixelRatio || 1, 2), 1400) / v1.width });
+      const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height); c.style.width = cw + 'px';
+      box.appendChild(c);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; page.cleanup();
+    }
+  } catch (e) {
+    if (!closed) box.innerHTML = `<p style="text-align:center;padding:30px;color:#fff">No se pudo abrir el PDF (${esc(e.message)}). Usá Compartir o Descargar.</p>`;
+  }
 }
 
 /* ---------- firma ---------- */
@@ -1114,7 +1153,11 @@ const A = {
   },
   repShare: async el => { const r = await repBlob(el.dataset.id); if (r) shareBlob(r.blob, r.filename, r.name || 'Informe de auditorías'); },
   repDown: async el => { const r = await repBlob(el.dataset.id); if (r) { downloadBlob(r.blob, r.filename); toast('Descargando ' + r.filename); } },
-  repOpen: async el => { const r = await repBlob(el.dataset.id); if (!r) return; const url = URL.createObjectURL(r.blob); const w = window.open(url, '_blank'); if (!w) downloadBlob(r.blob, r.filename); },
+  repOpen: async el => { const r = await repBlob(el.dataset.id); if (!r) return; closeSheet(); viewPdf(r.blob, r.filename); },
+  logout: async () => {
+    if (!await confirmDlg('¿Cerrar sesión?', 'La app te va a pedir el código de activación de nuevo. Tus auditorías quedan guardadas en este teléfono.', 'Cerrar sesión')) return;
+    S.set.activated = false; await dbPut('meta', S.set); location.hash = ''; location.reload();
+  },
   repDel: async el => {
     if (!await confirmDlg('¿Eliminar informe?', 'Se borra solo el PDF guardado. Las auditorías no cambian.', 'Eliminar', true)) return;
     S.reports = S.reports.filter(x => x.id !== el.dataset.id); await dbDel('reports', el.dataset.id); render();
