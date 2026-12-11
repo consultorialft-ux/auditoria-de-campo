@@ -717,7 +717,7 @@ async function buildPdf(audits, o, progress) {
     font(size, style, color); const lh = size * 0.3528 * 1.35;
     for (const ln of doc.splitTextToSize(String(str ?? ''), w)) { ensure(lh); doc.text(ln, x, y + lh * 0.78); y += lh; }
   };
-  const heading = (t, size = 13) => { ensure(14); y += 2; font(size, 'bold', acc); doc.text(t, M, y + 5); y += 8; };
+  const heading = (t, size = 13) => { ensure(28); y += 2; font(size, 'bold', acc); doc.text(t, M, y + 5); y += 8; };
   const kv = (pairs, cols = 2) => {
     const cw = CW / cols; let i = 0;
     for (let r = 0; r < pairs.length; r += cols) {
@@ -783,9 +783,12 @@ async function buildPdf(audits, o, progress) {
 
   /* detalle por auditoría */
   const order = { alta: 0, media: 1, baja: 2, desconocida: 3 };
+  const PH_MAX = 48;
+  const estF = f => { font(10); const t = 14 + [f.description, f.location, f.action].filter(Boolean).reduce((x, v) => x + 5.5 + doc.splitTextToSize(String(v), CW - 5).length * 4.8, 0); return Math.min(t + (o.photos && f.photos.length ? PH_MAX + 4 : 0), BOT - M - 20); };
   for (let ai = 0; ai < audits.length; ai++) {
     const a = audits[ai]; progress && progress(ai + 1, audits.length); await sleep(10);
-    doc.addPage(); y = M;
+    if (ai === 0 || y > BOT - 90) { doc.addPage(); y = M; }
+    else { y += 6; doc.setDrawColor(...acc); doc.setLineWidth(0.6); doc.line(M, y, W - M, y); doc.setLineWidth(0.2); y += 6; }
     doc.setFillColor(...acc); doc.rect(M, y, 3, 18, 'F');
     font(9, 'normal', MUT); doc.text(`AUDITORÍA ${ai + 1} DE ${audits.length} · ${TYPES[a.type].l.toUpperCase()}`, M + 6, y + 4);
     font(16, 'bold'); const tl = doc.splitTextToSize(a.title, CW - 6); doc.text(tl, M + 6, y + 11, { lineHeightFactor: 1.2 }); y += 8 + tl.length * 6.8 + 4;
@@ -801,12 +804,14 @@ async function buildPdf(audits, o, progress) {
       heading('Equipos inspeccionados', 11.5);
       for (const u of a.equipment) { ensure(20); font(10.5, 'bold'); doc.text(`${u.name}${u.location ? ' · ' + u.location : ''}`, M, y + 4); y += 7; checklistTable(u.checklist); }
     }
+    const fs0 = [...a.findings].sort((x, z) => order[x.severity] - order[z.severity]);
+    ensure(fs0.length ? 12 + estF(fs0[0]) : 22);
     heading('Hallazgos', 11.5);
     if (!a.findings.length) para('No se registraron hallazgos.', 10, 'italic', MUT);
     const fs = [...a.findings].sort((x, z) => order[x.severity] - order[z.severity]);
     for (let fi = 0; fi < fs.length; fi++) {
       const f = fs[fi], sv = SEVL[f.severity];
-      ensure(o.photos && f.photos.length ? 115 : 32);
+      ensure(estF(f));
       const y0 = y;
       font(11.5, 'bold'); const tt = doc.splitTextToSize(`${fi + 1}. ${f.title || 'Sin título'}`, CW - 40);
       doc.text(tt, M + 5, y + 5, { lineHeightFactor: 1.25 });
@@ -818,16 +823,16 @@ async function buildPdf(audits, o, progress) {
       para(meta, 9, 'normal', MUT, M + 5, CW - 5);
       if (!ensure(0)) { doc.setFillColor(...sv.rgb); doc.rect(M, y0, 1.6, Math.max(6, y - y0), 'F'); }
       if (o.photos && f.photos.length) {
-        y += 2; const pw = (CW - 5 - 4) / 2;
-        for (let pi = 0; pi < f.photos.length; pi += 2) {
-          const ps = (await Promise.all(f.photos.slice(pi, pi + 2).map(getPhoto))).filter(Boolean);
-          const hs = ps.map(p => Math.min(pw * p.h / p.w, 85)); const rh = Math.max(...hs, 0);
+        y += 2; const pw = (CW - 5 - 8) / 3;
+        for (let pi = 0; pi < f.photos.length; pi += 3) {
+          const ps = (await Promise.all(f.photos.slice(pi, pi + 3).map(getPhoto))).filter(Boolean);
+          const hs = ps.map(p => Math.min(pw * p.h / p.w, PH_MAX)); const rh = Math.max(...hs, 0);
           ensure(rh + 2);
           ps.forEach((p, j) => { const w2 = Math.min(pw, hs[j] * p.w / p.h); try { doc.addImage(p.data, 'JPEG', M + 5 + j * (pw + 4), y, w2, hs[j], p.id, 'FAST'); } catch (e) { /* foto dañada */ } });
           y += rh + 4;
         }
       }
-      y += 4; doc.setDrawColor(225, 230, 228); doc.line(M, y - 2, W - M, y - 2);
+      y += 2; doc.setDrawColor(225, 230, 228); doc.line(M, y - 1, W - M, y - 1); y += 2;
     }
     if (a.conclusion) { heading('Conclusión y recomendaciones', 11.5); para(a.conclusion); y += 3; }
     if (a.includeSignature && S.set.signature) {

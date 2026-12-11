@@ -1,4 +1,4 @@
-const CACHE = 'auditor-campo-v4';
+const CACHE = 'auditor-campo-v5';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './jspdf.umd.min.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
