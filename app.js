@@ -1,6 +1,7 @@
 /* Auditor de Campo — app de auditorías de visita (offline, PWA) */
 (() => {
 'use strict';
+const APP_VERSION = '1.2.0';
 
 /* ---------- utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -538,6 +539,7 @@ V.mas = () => {
     ${!isStandalone() ? `<div class="card" data-act="install">${ic('phone')}<div class="grow"><b>Instalar en el celular</b><div class="small muted">Agregar a la pantalla de inicio</div></div>${ic('chev')}</div>` : ''}
     ${m('ayuda', 'help', 'Cómo se usa', 'Registrar, organizar, informar y exportar')}
     ${m('acerca', 'info', 'Acerca de y privacidad', 'Versión y qué pasa con tus datos')}
+    <div class="card" data-act="checkUpdate">${ic('refresh')}<div class="grow"><b>Actualizar la app</b><div class="small muted">Versión ${APP_VERSION}. Descarga la última versión</div></div></div>
     <div class="card" data-act="logout">${ic('lock')}<div class="grow"><b>Cerrar sesión</b><div class="small muted">Vuelve a pedir el código de activación</div></div></div>
     <div class="card" data-act="tipsOn">${ic('spark')}<div class="grow"><b>Mostrar consejos de nuevo</b><div class="small muted">Vuelve a mostrar los consejos del inicio</div></div></div>
     </div>`;
@@ -651,7 +653,7 @@ V.ayuda = () => `${top('Cómo se usa', 'mas')}
   </div><h2>Instalar en el celular</h2>${installHelp()}`;
 
 V.acerca = () => `${top('Acerca de', 'mas')}
-  <div class="card row"><img src="icons/icon-192.png" alt="" style="width:56px;height:56px;border-radius:14px"><div><b>Auditor de Campo</b><div class="small muted">Versión 1.0.0</div></div></div>
+  <div class="card row"><img src="icons/icon-192.png" alt="" style="width:56px;height:56px;border-radius:14px"><div><b>Auditor de Campo</b><div class="small muted">Versión ${APP_VERSION}</div></div></div>
   <div class="card" style="margin-top:12px"><b>Privacidad</b><p class="muted" style="margin:4px 0 0">Todo lo que cargás (auditorías, fotos, firma) queda guardado solamente en este dispositivo. La app no envía datos a ningún servidor. Los PDF y respaldos salen del teléfono solo cuando vos los compartís.</p></div>
   <div class="card" style="margin-top:12px"><b>Funciona sin internet</b><p class="muted" style="margin:4px 0 0">Después de la primera carga, la app funciona sin conexión.</p></div>`;
 
@@ -764,23 +766,23 @@ async function buildPdf(audits, o, progress) {
   const nf = Object.values(sevTotals).reduce((x, z) => x + z, 0);
 
   /* portada */
-  doc.setFillColor(...acc); doc.rect(0, 0, W, 48, 'F');
+  doc.setFillColor(...acc); doc.rect(0, 0, W, 27, 'F');
   if (S.set.logo && S.set.logoW) {
-    const k = Math.min(36 / S.set.logoW, 24 / S.set.logoH); const lw = S.set.logoW * k, lh = S.set.logoH * k;
-    doc.setFillColor(255, 255, 255); doc.roundedRect(W - M - lw - 6, 9, lw + 6, lh + 6, 2, 2, 'F');
-    try { doc.addImage(S.set.logo, imgFmt(S.set.logo), W - M - lw - 3, 12, lw, lh); } catch (e) { /* logo inválido */ }
+    const k = Math.min(30 / S.set.logoW, 15 / S.set.logoH); const lw = S.set.logoW * k, lh = S.set.logoH * k;
+    doc.setFillColor(255, 255, 255); doc.roundedRect(W - M - lw - 4, 4, lw + 4, lh + 4, 1.5, 1.5, 'F');
+    try { doc.addImage(S.set.logo, imgFmt(S.set.logo), W - M - lw - 2, 6, lw, lh); } catch (e) { /* logo inválido */ }
   }
-  font(10, 'normal', [255, 255, 255]); doc.text((S.set.org || 'Auditor de Campo').toUpperCase(), M, 15);
-  font(22, 'bold', [255, 255, 255]); doc.text(doc.splitTextToSize(o.title, CW - 50)[0], M, 28);
-  font(11, 'normal', [255, 255, 255]); doc.text(doc.splitTextToSize(o.subtitle, CW - 50)[0], M, 39);
-  y = 56;
+  font(8, 'normal', [255, 255, 255]); doc.text((S.set.org || 'Auditor de Campo').toUpperCase(), M, 8);
+  font(15, 'bold', [255, 255, 255]); doc.text(doc.splitTextToSize(o.title, CW - 40)[0], M, 15.5);
+  font(9.5, 'normal', [255, 255, 255]); doc.text(doc.splitTextToSize(o.subtitle, CW - 40)[0], M, 22);
+  y = 32;
   const single = audits.length === 1;
   const coverPairs = [['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today())]];
   if (S.set.org) coverPairs.push(['Organización', S.set.org]);
   const contact = [S.set.phone, S.set.email].filter(Boolean).join(' · ');
   if (contact) coverPairs.push(['Contacto', contact]);
   if (!single) coverPairs.push(['Auditorías incluidas', String(audits.length)], ['Hallazgos', String(nf)]);
-  kv(coverPairs);
+  para(coverPairs.map(([k, v]) => `${k}: ${v}`).join('   ·   '), 9, 'normal', MUT); y += 3;
   /* franja de severidades */
   const bw = (CW - 9) / 4;
   SEV.forEach((s, i) => {
@@ -1177,6 +1179,15 @@ const A = {
   repShare: async el => { const r = await repBlob(el.dataset.id); if (r) shareBlob(r.blob, r.filename, r.name || 'Informe de auditorías'); },
   repDown: async el => { const r = await repBlob(el.dataset.id); if (r) { downloadBlob(r.blob, r.filename); toast('Descargando ' + r.filename); } },
   repOpen: async el => { const r = await repBlob(el.dataset.id); if (!r) return; closeSheet(); viewPdf(r.blob, r.filename); },
+  checkUpdate: async () => {
+    toast('Buscando actualización…');
+    try {
+      const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+      for (const r of regs) await r.unregister();
+      if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    } catch (e) { /* sigue igual */ }
+    location.replace(location.pathname + '?u=' + Date.now() + '#mas');
+  },
   logout: async () => {
     if (!await confirmDlg('¿Cerrar sesión?', 'La app te va a pedir el código de activación de nuevo. Tus auditorías quedan guardadas en este teléfono.', 'Cerrar sesión')) return;
     S.set.activated = false; await dbPut('meta', S.set); location.hash = ''; location.reload();
@@ -1361,6 +1372,6 @@ async function load() {
     return;
   }
   applyTheme(); lastRoute = location.hash; render(); showLock();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 })();
 })();
