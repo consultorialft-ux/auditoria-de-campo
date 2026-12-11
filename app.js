@@ -774,83 +774,106 @@ async function buildPdf(audits, o, progress) {
   font(22, 'bold', [255, 255, 255]); doc.text(doc.splitTextToSize(o.title, CW - 50)[0], M, 28);
   font(11, 'normal', [255, 255, 255]); doc.text(doc.splitTextToSize(o.subtitle, CW - 50)[0], M, 39);
   y = 56;
-  kv([['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today())],
-    ['Organización', S.set.org || '—'], ['Contacto', [S.set.phone, S.set.email].filter(Boolean).join(' · ') || '—'],
-    ['Auditorías incluidas', String(audits.length)], ['Hallazgos', String(nf)]]);
-  y += 2;
+  const single = audits.length === 1;
+  const coverPairs = [['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today())]];
+  if (S.set.org) coverPairs.push(['Organización', S.set.org]);
+  const contact = [S.set.phone, S.set.email].filter(Boolean).join(' · ');
+  if (contact) coverPairs.push(['Contacto', contact]);
+  if (!single) coverPairs.push(['Auditorías incluidas', String(audits.length)], ['Hallazgos', String(nf)]);
+  kv(coverPairs);
+  /* franja de severidades */
   const bw = (CW - 9) / 4;
   SEV.forEach((s, i) => {
     const x = M + i * (bw + 3);
-    doc.setFillColor(...s.rgb); doc.roundedRect(x, y, bw, 20, 2, 2, 'F');
-    font(18, 'bold', [255, 255, 255]); doc.text(String(sevTotals[s.k]), x + 4, y + 10);
-    font(9, 'normal', [255, 255, 255]); doc.text('Severidad ' + s.l.toLowerCase(), x + 4, y + 16);
+    doc.setFillColor(...s.rgb); doc.roundedRect(x, y, bw, 13, 2, 2, 'F');
+    font(15, 'bold', [255, 255, 255]); doc.text(String(sevTotals[s.k]), x + 4, y + 8.8);
+    font(8.5, 'normal', [255, 255, 255]); doc.text(s.l, x + 13, y + 8.4);
   });
-  y += 28;
-  if (audits.length > 1 || o.range) {
-    heading('Resumen de auditorías');
+  y += 19;
+  if (!single) {
+    heading('Resumen de auditorías', 12);
     table([{ h: 'Fecha', w: 22 }, { h: 'Auditoría', w: 49 }, { h: 'Sitio', w: 38 }, { h: 'Tipo', w: 30 }, { h: 'Estado', w: 23 }, { h: 'Hallazgos', w: 18 }],
       audits.map(a => { const c = sevCounts(a); return [fmtDate(a.date), { t: a.title, b: true }, a.siteName || '—', TYPES[a.type].l, a.status === 'completada' ? 'Completada' : 'En progreso', `${a.findings.length}${c.alta ? ` (${c.alta} alta)` : ''}`]; }));
-  }
-  const pri = audits.flatMap(a => a.findings.filter(f => f.severity === 'alta').map(f => [a, f]));
-  if (pri.length) {
-    heading('Hallazgos de severidad alta');
-    table([{ h: 'Hallazgo', w: 58 }, { h: 'Sitio / auditoría', w: 46 }, { h: 'Responsable', w: 30 }, { h: 'Plazo', w: 24 }, { h: 'Estado', w: 22 }],
-      pri.map(([a, f]) => [{ t: f.title, b: true }, `${a.siteName || '—'}\n${fmtDate(a.date)}`, f.responsible || '—', f.due ? fmtDate(f.due) : '—', f.state === 'cerrado' ? { t: 'Cerrado', c: [47, 158, 91] } : { t: 'Abierto', c: [214, 69, 49] }]));
+    const pri = audits.flatMap(a => a.findings.filter(f => f.severity === 'alta').map(f => [a, f]));
+    if (pri.length) {
+      heading('Hallazgos de severidad alta', 12);
+      table([{ h: 'Hallazgo', w: 58 }, { h: 'Sitio / fecha', w: 46 }, { h: 'Responsable', w: 30 }, { h: 'Plazo', w: 24 }, { h: 'Estado', w: 22 }],
+        pri.map(([a, f]) => [{ t: f.title, b: true }, `${a.siteName || '—'}\n${fmtDate(a.date)}`, f.responsible || '—', f.due ? fmtDate(f.due) : '—', f.state === 'cerrado' ? { t: 'Cerrado', c: [47, 158, 91] } : { t: 'Abierto', c: [214, 69, 49] }]));
+    }
   }
 
   /* detalle por auditoría */
   const order = { alta: 0, media: 1, baja: 2, desconocida: 3 };
-  const PH_MAX = 48;
-  const estF = f => { font(10); const t = 14 + [f.description, f.location, f.action].filter(Boolean).reduce((x, v) => x + 5.5 + doc.splitTextToSize(String(v), CW - 5).length * 4.8, 0); return Math.min(t + (o.photos && f.photos.length ? PH_MAX + 4 : 0), BOT - M - 20); };
+  const PW = 56, PHMAX = 60, LH = 4.4;
+  /* mide y dibuja un hallazgo como tarjeta: texto a la izquierda, foto principal a la derecha */
+  const layoutF = (f, idx, photos) => {
+    const hasP = photos.length > 0, tw = CW - 8 - (hasP ? PW + 5 : 0);
+    font(11, 'bold'); const tl = doc.splitTextToSize(`${idx}. ${f.title || 'Sin título'}`, tw - 28);
+    font(9.5); const pl = [['Descripción', f.description], ['Ubicación', f.location], ['Acción correctiva', f.action]].filter(p => p[1]).map(([k, v]) => [k, doc.splitTextToSize(String(v), tw)]);
+    const meta = [f.responsible && 'Responsable: ' + f.responsible, f.due && 'Plazo: ' + fmtDate(f.due), 'Estado: ' + (f.state === 'cerrado' ? 'Cerrado' : 'Abierto')].filter(Boolean).join('  ·  ');
+    font(8.5); const ml = doc.splitTextToSize(meta, tw);
+    const textH = 4.5 + tl.length * 4.9 + 1 + pl.reduce((t, [, l]) => t + 3.6 + l.length * LH + 1.2, 0) + ml.length * 3.8 + 3;
+    const ph = hasP ? Math.min(PW * photos[0].h / photos[0].w, PHMAX) : 0;
+    const extra = photos.slice(1), ew = (CW - 9) / 4;
+    const exH = extra.length ? Math.ceil(extra.length / 4) * (34 + 3) : 0;
+    return { tw, tl, pl, ml, ph, extra, ew, exH, cardH: Math.max(textH, ph + 6) };
+  };
+  const drawF = async (f, L, sv, photos) => {
+    ensure(Math.min(L.cardH + (L.extra.length ? 37 : 0) + 3, BOT - M));
+    const y0 = y, tx = M + 6;
+    doc.setFillColor(248, 250, 249); doc.setDrawColor(224, 230, 228); doc.roundedRect(M, y0, CW, L.cardH, 2, 2, 'FD');
+    doc.setFillColor(...sv.rgb); doc.rect(M, y0, 2.2, L.cardH, 'F');
+    const bx = tx + L.tw - 26;
+    doc.roundedRect(bx, y0 + 2.6, 26, 5.6, 2.8, 2.8, 'F'); font(7.5, 'bold', [255, 255, 255]); doc.text(sv.l.toUpperCase(), bx + 13, y0 + 6.3, { align: 'center' });
+    let ty = y0 + 6.6; font(11, 'bold', INK); doc.text(L.tl, tx, ty, { lineHeightFactor: 1.25 });
+    ty += L.tl.length * 4.9 + 1;
+    for (const [k, l] of L.pl) { font(7, 'bold', MUT); doc.text(k.toUpperCase(), tx, ty + 1.2); ty += 3.6; font(9.5, 'normal', INK); doc.text(l, tx, ty + 2.6, { lineHeightFactor: 1.3 }); ty += l.length * LH + 1.2; }
+    font(8.5, 'normal', MUT); doc.text(L.ml, tx, ty + 2.6, { lineHeightFactor: 1.3 });
+    if (photos[0]) {
+      const p = photos[0], w2 = Math.min(PW, L.ph * p.w / p.h), px = M + CW - 3 - PW + (PW - w2) / 2;
+      try { doc.addImage(await pdfImg(p), 'JPEG', px, y0 + 3, w2, L.ph, undefined, 'FAST'); } catch (e) { /* foto dañada */ }
+    }
+    y = y0 + L.cardH + 2;
+    for (let i = 0; i < L.extra.length; i += 4) {
+      const ps = L.extra.slice(i, i + 4), hs = ps.map(p => Math.min(L.ew * p.h / p.w, 34)), rh = Math.max(...hs);
+      ensure(rh + 3);
+      for (let j = 0; j < ps.length; j++) { const w2 = Math.min(L.ew, hs[j] * ps[j].w / ps[j].h); try { doc.addImage(await pdfImg(ps[j]), 'JPEG', M + j * (L.ew + 3), y, w2, hs[j], undefined, 'FAST'); } catch (e) { /* foto dañada */ } }
+      y += rh + 3;
+    }
+    y += 2.5;
+  };
   for (let ai = 0; ai < audits.length; ai++) {
     const a = audits[ai]; progress && progress(ai + 1, audits.length); await sleep(10);
-    if (y > BOT - 90) { doc.addPage(); y = M; }
-    else { y += 6; doc.setDrawColor(...acc); doc.setLineWidth(0.6); doc.line(M, y, W - M, y); doc.setLineWidth(0.2); y += 6; }
-    doc.setFillColor(...acc); doc.rect(M, y, 3, 18, 'F');
-    font(9, 'normal', MUT); doc.text(`AUDITORÍA ${ai + 1} DE ${audits.length} · ${TYPES[a.type].l.toUpperCase()}`, M + 6, y + 4);
-    font(16, 'bold'); const tl = doc.splitTextToSize(a.title, CW - 6); doc.text(tl, M + 6, y + 11, { lineHeightFactor: 1.2 }); y += 8 + tl.length * 6.8 + 4;
-    const site = S.sites.find(s => s.id === a.siteId);
-    kv([['Sitio', a.siteName], ['Dirección', site ? [site.address, site.city].filter(Boolean).join(', ') : ''], ['Fecha', fmtDate(a.date)], ['Auditor', a.auditor],
-      ['Estado', a.status === 'completada' ? 'Completada' : 'En progreso'], ['Hallazgos', `${a.findings.length}` + (a.findings.length ? ' (' + SEV.map(s => `${sevCounts(a)[s.k]} ${s.l.toLowerCase()}`).join(', ') + ')' : '')]]);
-    if (a.notes) { heading('Notas de la visita', 11.5); para(a.notes); y += 3; }
-    if (o.checklist && a.type === 'rutina' && a.checklist.length) {
-      heading('Checklist', 11.5);
-      checklistTable(a.checklist);
+    const fs = [...a.findings].sort((x, z) => order[x.severity] - order[z.severity]);
+    const photosOf = async f => o.photos ? (await Promise.all(f.photos.map(getPhoto))).filter(Boolean) : [];
+    const firstL = fs.length ? layoutF(fs[0], 1, await photosOf(fs[0])) : null;
+    /* encabezado de la auditoría: se mantiene junto con el primer hallazgo */
+    const headNeed = 34 + (a.notes ? 14 : 0) + (firstL ? Math.min(firstL.cardH, 70) : 10);
+    if (ai > 0 || y > M + 1) {
+      if (y + headNeed > BOT) { doc.addPage(); y = M; }
+      else { y += 3; doc.setDrawColor(...acc); doc.setLineWidth(0.5); doc.line(M, y, W - M, y); doc.setLineWidth(0.2); y += 6; }
     }
+    font(8.5, 'normal', MUT); doc.text(`${single ? '' : `AUDITORÍA ${ai + 1} DE ${audits.length} · `}${TYPES[a.type].l.toUpperCase()}`, M, y + 3);
+    font(15, 'bold', INK); const tl = doc.splitTextToSize(a.title, CW); doc.text(tl, M, y + 9.5, { lineHeightFactor: 1.2 }); y += 7 + tl.length * 6.4;
+    const site = S.sites.find(s => s.id === a.siteId);
+    const addr = site ? [site.address, site.city].filter(Boolean).join(', ') : '';
+    const c = sevCounts(a);
+    const line1 = [a.siteName && 'Sitio: ' + a.siteName, addr, 'Fecha: ' + fmtDate(a.date), a.auditor && 'Auditor: ' + a.auditor, 'Estado: ' + (a.status === 'completada' ? 'Completada' : 'En progreso')].filter(Boolean).join('   ·   ');
+    para(line1, 9.5, 'normal', MUT);
+    para(`${plural(a.findings.length, 'hallazgo', 'hallazgos')}` + (a.findings.length ? ': ' + SEV.filter(s => c[s.k]).map(s => `${c[s.k]} ${s.l.toLowerCase()}`).join(', ') : ''), 9.5, 'bold', INK);
+    y += 2;
+    if (a.notes) { font(8, 'bold', MUT); ensure(10); doc.text('NOTAS DE LA VISITA', M, y + 3); y += 4.5; para(a.notes, 9.5); y += 3; }
+    if (o.checklist && a.type === 'rutina' && a.checklist.length) { heading('Checklist', 11.5); checklistTable(a.checklist); }
     if (o.checklist && a.type === 'equipos' && a.equipment.length) {
       heading('Equipos inspeccionados', 11.5);
       for (const u of a.equipment) { ensure(20); font(10.5, 'bold'); doc.text(`${u.name}${u.location ? ' · ' + u.location : ''}`, M, y + 4); y += 7; checklistTable(u.checklist); }
     }
-    const fs0 = [...a.findings].sort((x, z) => order[x.severity] - order[z.severity]);
-    ensure(fs0.length ? 12 + estF(fs0[0]) : 22);
-    heading('Hallazgos', 11.5);
-    if (!a.findings.length) para('No se registraron hallazgos.', 10, 'italic', MUT);
-    const fs = [...a.findings].sort((x, z) => order[x.severity] - order[z.severity]);
+    if (!fs.length) { ensure(14); font(10, 'italic', MUT); doc.text('No se registraron hallazgos.', M, y + 5); y += 9; }
+    else { ensure(10 + Math.min(firstL.cardH + (firstL.extra.length ? 37 : 0) + 3, BOT - M - 12)); font(11.5, 'bold', acc); doc.text('Hallazgos', M, y + 5); y += 8; }
     for (let fi = 0; fi < fs.length; fi++) {
-      const f = fs[fi], sv = SEVL[f.severity];
-      ensure(estF(f));
-      const y0 = y;
-      font(11.5, 'bold'); const tt = doc.splitTextToSize(`${fi + 1}. ${f.title || 'Sin título'}`, CW - 40);
-      doc.text(tt, M + 5, y + 5, { lineHeightFactor: 1.25 });
-      doc.setFillColor(...sv.rgb); doc.roundedRect(W - M - 30, y + 0.5, 30, 6.5, 3, 3, 'F'); font(8.5, 'bold', [255, 255, 255]); doc.text(sv.l.toUpperCase(), W - M - 15, y + 4.9, { align: 'center' });
-      y += tt.length * 5.2 + 3;
-      const sub = (k, v) => { if (!v) return; font(8, 'bold', MUT); ensure(9); doc.text(k.toUpperCase(), M + 5, y + 3); y += 4; para(v, 10, 'normal', INK, M + 5, CW - 5); y += 1.5; };
-      sub('Descripción', f.description); sub('Ubicación', f.location); sub('Acción correctiva', f.action);
-      const meta = [f.responsible && 'Responsable: ' + f.responsible, f.due && 'Plazo: ' + fmtDate(f.due), 'Estado: ' + (f.state === 'cerrado' ? 'Cerrado' : 'Abierto')].filter(Boolean).join('   ·   ');
-      para(meta, 9, 'normal', MUT, M + 5, CW - 5);
-      if (!ensure(0)) { doc.setFillColor(...sv.rgb); doc.rect(M, y0, 1.6, Math.max(6, y - y0), 'F'); }
-      if (o.photos && f.photos.length) {
-        y += 2; const pw = (CW - 5 - 8) / 3;
-        for (let pi = 0; pi < f.photos.length; pi += 3) {
-          const ps = (await Promise.all(f.photos.slice(pi, pi + 3).map(getPhoto))).filter(Boolean);
-          const hs = ps.map(p => Math.min(pw * p.h / p.w, PH_MAX)); const rh = Math.max(...hs, 0);
-          ensure(rh + 2);
-          const ds = await Promise.all(ps.map(pdfImg));
-          ps.forEach((p, j) => { const w2 = Math.min(pw, hs[j] * p.w / p.h); try { doc.addImage(ds[j], 'JPEG', M + 5 + j * (pw + 4), y, w2, hs[j], undefined, 'FAST'); } catch (e) { /* foto dañada */ } });
-          y += rh + 4;
-        }
-      }
-      y += 2; doc.setDrawColor(225, 230, 228); doc.line(M, y - 1, W - M, y - 1); y += 2;
+      const f = fs[fi], photos = await photosOf(f);
+      const L = fi === 0 ? firstL : layoutF(f, fi + 1, photos);
+      await drawF(f, L, SEVL[f.severity], photos);
     }
     if (a.conclusion) { heading('Conclusión y recomendaciones', 11.5); para(a.conclusion); y += 3; }
     if (a.includeSignature && S.set.signature) {
