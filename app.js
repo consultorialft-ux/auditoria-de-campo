@@ -705,6 +705,22 @@ function renderDraftPhotos() {
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
 const imgFmt = d => /^data:image\/png/.test(d) ? 'PNG' : 'JPEG';
 
+/* Reduce cada foto antes de ponerla en el PDF: menos memoria y archivos más livianos. */
+function pdfImg(p) {
+  const MAXPX = 1000;
+  if (Math.max(p.w, p.h) <= MAXPX) return Promise.resolve(p.data);
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const k = MAXPX / Math.max(p.w, p.h), c = document.createElement('canvas');
+      c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      const d = c.toDataURL('image/jpeg', 0.72); c.width = c.height = 0; res(d);
+    };
+    im.onerror = () => res(p.data);
+    im.src = p.data;
+  });
+}
 async function buildPdf(audits, o, progress) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
@@ -828,7 +844,8 @@ async function buildPdf(audits, o, progress) {
           const ps = (await Promise.all(f.photos.slice(pi, pi + 3).map(getPhoto))).filter(Boolean);
           const hs = ps.map(p => Math.min(pw * p.h / p.w, PH_MAX)); const rh = Math.max(...hs, 0);
           ensure(rh + 2);
-          ps.forEach((p, j) => { const w2 = Math.min(pw, hs[j] * p.w / p.h); try { doc.addImage(p.data, 'JPEG', M + 5 + j * (pw + 4), y, w2, hs[j], p.id, 'FAST'); } catch (e) { /* foto dañada */ } });
+          const ds = await Promise.all(ps.map(pdfImg));
+          ps.forEach((p, j) => { const w2 = Math.min(pw, hs[j] * p.w / p.h); try { doc.addImage(ds[j], 'JPEG', M + 5 + j * (pw + 4), y, w2, hs[j], undefined, 'FAST'); } catch (e) { /* foto dañada */ } });
           y += rh + 4;
         }
       }
@@ -873,7 +890,7 @@ async function makeReport(audits, o, fileBase) {
     openSheet(`<h3>Informe listo</h3><p class="muted">${esc(rep.filename)} · ${fmtSize(blob.size)}</p>
       <div class="stack" style="margin-top:14px"><button class="btn block" data-act="repShare" data-id="${rep.id}">${ic('share')}Compartir (WhatsApp, correo…)</button>
       <button class="btn sec block" data-act="repDown" data-id="${rep.id}">${ic('save')}Descargar</button>
-      <button class="btn line block" data-act="repOpen" data-id="${rep.id}">${ic('pdf')}Ver</button>
+      ${/android/i.test(navigator.userAgent) ? '' : `<button class="btn line block" data-act="repOpen" data-id="${rep.id}">${ic('pdf')}Ver</button>`}
       <button class="btn ghost block" data-act="close">Cerrar</button></div>`, { dialog: true });
     S._lastBlob = { id: rep.id, blob, filename: rep.filename };
     if (curRoute() === 'informes') render();
