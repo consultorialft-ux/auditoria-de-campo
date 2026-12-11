@@ -1,7 +1,7 @@
 /* Auditor de Campo — app de auditorías de visita (offline, PWA) */
 (() => {
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 
 /* ---------- utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,6 +15,10 @@ const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); r
 const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const fmtDate = s => { if (!s) return '—'; const [y, m, d] = s.split('-').map(Number); return `${d} ${MES[m - 1]} ${y}`; };
+const hm = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const nowHM = () => hm(Date.now());
+const aTime = a => a.time || (a.createdAt ? hm(a.createdAt) : '');
+const fmtDT = a => fmtDate(a.date) + (aTime(a) ? ', ' + aTime(a) : '');
 const fmtTs = ts => { const d = new Date(ts); return `${fmtDate(ymd(d))}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtSize = b => !b ? '0 KB' : b > 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
@@ -292,7 +296,7 @@ const statusBadge = a => a.status === 'completada' ? '<span class="badge b-done"
 function auditCard(a, compact) {
   return `<div class="card tap" data-act="openAudit" data-id="${a.id}">
     <div class="row between" style="align-items:flex-start"><h3>${esc(a.title)}</h3><div class="row" style="gap:6px;flex:none">${a.sample ? '<span class="badge b-sample">Ejemplo</span>' : ''}${statusBadge(a)}</div></div>
-    <div class="meta"><span>${ic('pin')}${esc(a.siteName || 'Sin sitio')}</span><span>${ic('clip')}${TYPES[a.type].l}</span><span>${ic('cal')}${fmtDate(a.date)}</span></div>
+    <div class="meta"><span>${ic('pin')}${esc(a.siteName || 'Sin sitio')}</span><span>${ic('clip')}${TYPES[a.type].l}</span><span>${ic('cal')}${fmtDT(a)}</span></div>
     ${compact ? '' : sevBar(a)}</div>`;
 }
 const top = (title, back, right = '') => `<div class="top"><button class="back" data-act="back" data-to="${back}">${ic('back')}Volver</button><div class="t">${esc(title)}</div>${right}</div>`;
@@ -377,7 +381,7 @@ function siteOptions(sel, allLabel) {
 }
 
 V.nueva = () => {
-  const w = S.ui.wiz || (S.ui.wiz = { step: 1, type: '', siteId: S.sites.find(s => !s.sample)?.id || '', newSite: !S.sites.some(s => !s.sample), siteName: '', address: '', city: '', title: '', date: today(), auditor: S.set.name, templateId: '' });
+  const w = S.ui.wiz || (S.ui.wiz = { step: 1, type: '', siteId: S.sites.find(s => !s.sample)?.id || '', newSite: !S.sites.some(s => !s.sample), siteName: '', address: '', city: '', title: '', date: today(), time: nowHM(), auditor: S.set.name, templateId: '' });
   if (w.step === 1) return `${top('', 'back')}<h1 style="text-align:center">Nueva auditoría</h1><div class="muted" style="text-align:center">Paso 1 de 2</div>
     <h2>¿Qué vas a hacer hoy?</h2><p class="muted" style="margin-top:-6px">Elegí la opción que mejor se ajusta a tu trabajo.</p>
     <div class="list">${Object.entries(TYPES).map(([k, t]) => `<button class="card type ${t.c} ${w.type === k ? 'on' : ''}" data-act="wizType" data-v="${k}"><span class="ico">${ic(t.ico)}</span><span><span class="badge" style="background:var(--accent-soft);color:var(--accent)">${t.tag}</span><h3 style="margin-top:6px">${t.l}</h3><span class="muted small">${t.d}</span></span></button>`).join('')}</div>`;
@@ -393,7 +397,8 @@ V.nueva = () => {
     <div class="card" style="margin-top:12px">
       <label class="f" style="margin-top:0"><span>Título (opcional)</span><input data-in="wiz" data-k="title" value="${esc(w.title)}" placeholder="Se completa solo si lo dejás vacío"></label>
       <div class="grid2"><label class="f"><span>Fecha</span><input type="date" data-in="wiz" data-k="date" value="${w.date}"></label>
-      <label class="f"><span>Auditor</span><input data-in="wiz" data-k="auditor" value="${esc(w.auditor)}" placeholder="Tu nombre"></label></div>
+      <label class="f"><span>Hora</span><input type="time" data-in="wiz" data-k="time" value="${w.time}"></label></div>
+      <label class="f"><span>Auditor</span><input data-in="wiz" data-k="auditor" value="${esc(w.auditor)}" placeholder="Tu nombre"></label>
       ${needTpl ? `<label class="f"><span>Checklist</span><select data-ch="wizTpl">${S.templates.map(t => `<option value="${t.id}" ${t.id === w.templateId ? 'selected' : ''}>${esc(t.name)} (${t.items.length} ítems)</option>`).join('')}</select></label>
         <button class="btn ghost" style="padding:0" data-act="go" data-to="plantillas">Editar plantillas</button>` : ''}
     </div>
@@ -452,7 +457,8 @@ V.auditoria = id => {
       <label class="f" style="margin-top:0"><span>Título</span><input data-in="af" data-k="title" value="${esc(a.title)}"></label>
       <label class="f"><span>Sitio</span><select data-ch="afSite">${siteOptions(a.siteId)}</select></label>
       <div class="grid2"><label class="f"><span>Fecha</span><input type="date" data-in="af" data-k="date" value="${a.date}"></label>
-      <label class="f"><span>Auditor</span><input data-in="af" data-k="auditor" value="${esc(a.auditor)}"></label></div>
+      <label class="f"><span>Hora</span><input type="time" data-in="af" data-k="time" value="${aTime(a)}"></label></div>
+      <label class="f"><span>Auditor</span><input data-in="af" data-k="auditor" value="${esc(a.auditor)}"></label>
       <label class="f"><span>Estado</span></label><div class="seg"><button class="plain ${a.status !== 'completada' ? 'on' : ''}" data-act="setStatus" data-v="en_progreso">En progreso</button><button class="plain ${a.status === 'completada' ? 'on' : ''}" data-act="setStatus" data-v="completada">Completada</button></div>
       </div>
       <div class="card" style="margin-top:12px">
@@ -464,7 +470,7 @@ V.auditoria = id => {
   return `${top('', 'auditorias', `<button class="icon-btn" data-act="auditMenu" aria-label="Opciones">${ic('dots')}</button>`)}
     <div class="row wrap" style="gap:6px">${a.sample ? '<span class="badge b-sample">Ejemplo</span>' : ''}${statusBadge(a)}</div>
     <h1>${esc(a.title)}</h1>
-    <div class="meta"><span>${ic('pin')}${esc(a.siteName || 'Sin sitio')}</span><span>${ic('clip')}${TYPES[a.type].l}</span><span>${ic('cal')}${fmtDate(a.date)}</span>${a.auditor ? `<span>${ic('user')}${esc(a.auditor)}</span>` : ''}</div>
+    <div class="meta"><span>${ic('pin')}${esc(a.siteName || 'Sin sitio')}</span><span>${ic('clip')}${TYPES[a.type].l}</span><span>${ic('cal')}${fmtDT(a)}</span>${a.auditor ? `<span>${ic('user')}${esc(a.auditor)}</span>` : ''}</div>
     ${sevBar(a)}
     <div class="row" style="margin-top:14px">
       ${a.status === 'completada' ? `<button class="btn line grow" data-act="setStatus" data-v="en_progreso">${ic('refresh')}Reabrir</button>` : `<button class="btn sec grow" data-act="setStatus" data-v="completada">${ic('check')}Completar</button>`}
@@ -777,7 +783,7 @@ async function buildPdf(audits, o, progress) {
   font(9.5, 'normal', [255, 255, 255]); doc.text(doc.splitTextToSize(o.subtitle, CW - 40)[0], M, 22);
   y = 32;
   const single = audits.length === 1;
-  const coverPairs = [['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today())]];
+  const coverPairs = [['Elaborado por', [S.set.name, S.set.role].filter(Boolean).join(', ') || '—'], ['Fecha de emisión', fmtDate(today()) + ', ' + nowHM()]];
   if (S.set.org) coverPairs.push(['Organización', S.set.org]);
   const contact = [S.set.phone, S.set.email].filter(Boolean).join(' · ');
   if (contact) coverPairs.push(['Contacto', contact]);
@@ -795,12 +801,12 @@ async function buildPdf(audits, o, progress) {
   if (!single) {
     heading('Resumen de auditorías', 12);
     table([{ h: 'Fecha', w: 22 }, { h: 'Auditoría', w: 49 }, { h: 'Sitio', w: 38 }, { h: 'Tipo', w: 30 }, { h: 'Estado', w: 23 }, { h: 'Hallazgos', w: 18 }],
-      audits.map(a => { const c = sevCounts(a); return [fmtDate(a.date), { t: a.title, b: true }, a.siteName || '—', TYPES[a.type].l, a.status === 'completada' ? 'Completada' : 'En progreso', `${a.findings.length}${c.alta ? ` (${c.alta} alta)` : ''}`]; }));
+      audits.map(a => { const c = sevCounts(a); return [fmtDT(a), { t: a.title, b: true }, a.siteName || '—', TYPES[a.type].l, a.status === 'completada' ? 'Completada' : 'En progreso', `${a.findings.length}${c.alta ? ` (${c.alta} alta)` : ''}`]; }));
     const pri = audits.flatMap(a => a.findings.filter(f => f.severity === 'alta').map(f => [a, f]));
     if (pri.length) {
       heading('Hallazgos de severidad alta', 12);
       table([{ h: 'Hallazgo', w: 58 }, { h: 'Sitio / fecha', w: 46 }, { h: 'Responsable', w: 30 }, { h: 'Plazo', w: 24 }, { h: 'Estado', w: 22 }],
-        pri.map(([a, f]) => [{ t: f.title, b: true }, `${a.siteName || '—'}\n${fmtDate(a.date)}`, f.responsible || '—', f.due ? fmtDate(f.due) : '—', f.state === 'cerrado' ? { t: 'Cerrado', c: [47, 158, 91] } : { t: 'Abierto', c: [214, 69, 49] }]));
+        pri.map(([a, f]) => [{ t: f.title, b: true }, `${a.siteName || '—'}\n${fmtDT(a)}`, f.responsible || '—', f.due ? fmtDate(f.due) : '—', f.state === 'cerrado' ? { t: 'Cerrado', c: [47, 158, 91] } : { t: 'Abierto', c: [214, 69, 49] }]));
     }
   }
 
@@ -812,7 +818,7 @@ async function buildPdf(audits, o, progress) {
     const hasP = photos.length > 0, tw = CW - 8 - (hasP ? PW + 5 : 0);
     font(11, 'bold'); const tl = doc.splitTextToSize(`${idx}. ${f.title || 'Sin título'}`, tw - 28);
     font(9.5); const pl = [['Descripción', f.description], ['Ubicación', f.location], ['Acción correctiva', f.action]].filter(p => p[1]).map(([k, v]) => [k, doc.splitTextToSize(String(v), tw)]);
-    const meta = [f.responsible && 'Responsable: ' + f.responsible, f.due && 'Plazo: ' + fmtDate(f.due), 'Estado: ' + (f.state === 'cerrado' ? 'Cerrado' : 'Abierto')].filter(Boolean).join('  ·  ');
+    const meta = [f.createdAt && 'Registrado: ' + hm(f.createdAt), f.responsible && 'Responsable: ' + f.responsible, f.due && 'Plazo: ' + fmtDate(f.due), 'Estado: ' + (f.state === 'cerrado' ? 'Cerrado' : 'Abierto')].filter(Boolean).join('  ·  ');
     font(8.5); const ml = doc.splitTextToSize(meta, tw);
     const textH = 4.5 + tl.length * 4.9 + 1 + pl.reduce((t, [, l]) => t + 3.6 + l.length * LH + 1.2, 0) + ml.length * 3.8 + 3;
     const ph = hasP ? Math.min(PW * photos[0].h / photos[0].w, PHMAX) : 0;
@@ -850,7 +856,7 @@ async function buildPdf(audits, o, progress) {
     const photosOf = async f => o.photos ? (await Promise.all(f.photos.map(getPhoto))).filter(Boolean) : [];
     const firstL = fs.length ? layoutF(fs[0], 1, await photosOf(fs[0])) : null;
     /* encabezado de la auditoría: se mantiene junto con el primer hallazgo */
-    const headNeed = 34 + (a.notes ? 14 : 0) + (firstL ? Math.min(firstL.cardH, 70) : 10);
+    const headNeed = 36 + (a.notes ? 14 : 0) + (firstL ? 12 + Math.min(firstL.cardH + (firstL.extra.length ? 37 : 0) + 3, BOT - M - 60) : 10);
     if (ai > 0 || y > M + 1) {
       if (y + headNeed > BOT) { doc.addPage(); y = M; }
       else { y += 3; doc.setDrawColor(...acc); doc.setLineWidth(0.5); doc.line(M, y, W - M, y); doc.setLineWidth(0.2); y += 6; }
@@ -860,7 +866,7 @@ async function buildPdf(audits, o, progress) {
     const site = S.sites.find(s => s.id === a.siteId);
     const addr = site ? [site.address, site.city].filter(Boolean).join(', ') : '';
     const c = sevCounts(a);
-    const line1 = [a.siteName && 'Sitio: ' + a.siteName, addr, 'Fecha: ' + fmtDate(a.date), a.auditor && 'Auditor: ' + a.auditor, 'Estado: ' + (a.status === 'completada' ? 'Completada' : 'En progreso')].filter(Boolean).join('   ·   ');
+    const line1 = [a.siteName && 'Sitio: ' + a.siteName, addr, 'Fecha: ' + fmtDT(a), a.auditor && 'Auditor: ' + a.auditor, 'Estado: ' + (a.status === 'completada' ? 'Completada' : 'En progreso')].filter(Boolean).join('   ·   ');
     para(line1, 9.5, 'normal', MUT);
     para(`${plural(a.findings.length, 'hallazgo', 'hallazgos')}` + (a.findings.length ? ': ' + SEV.filter(s => c[s.k]).map(s => `${c[s.k]} ${s.l.toLowerCase()}`).join(', ') : ''), 9.5, 'bold', INK);
     y += 2;
@@ -1071,7 +1077,7 @@ const A = {
     const tpl = S.templates.find(t => t.id === w.templateId);
     const a = {
       id: uid(), type: w.type, title: w.title.trim() || `${TYPES[w.type].l}, ${site.name}`, siteId: site.id, siteName: site.name,
-      date: w.date || today(), auditor: w.auditor.trim(), status: 'en_progreso', notes: '', conclusion: '', findings: [], includeSignature: !!S.set.signature,
+      date: w.date || today(), time: w.time || nowHM(), auditor: w.auditor.trim(), status: 'en_progreso', notes: '', conclusion: '', findings: [], includeSignature: !!S.set.signature,
       checklist: w.type === 'rutina' && tpl ? tpl.items.map(i => ({ id: uid(), text: i.text, result: null, comment: '' })) : [],
       equipment: [], templateId: tpl?.id || '', templateName: tpl?.name || '', templateItems: w.type === 'equipos' && tpl ? tpl.items.map(i => i.text) : [],
       createdAt: Date.now(), updatedAt: Date.now()
@@ -1093,7 +1099,7 @@ const A = {
       <div class="card" data-act="delAudit" style="color:var(--bad)">${ic('trash', 'style="color:var(--bad)"')}<b class="grow">Eliminar auditoría</b></div></div>`);
     void a;
   },
-  auditPdf: () => { const a = curAudit(); closeSheet(); makeReport([a], { title: 'Informe de auditoría', subtitle: `${a.siteName || ''} · ${fmtDate(a.date)}`, photos: true, checklist: true }, `auditoria_${(a.siteName || 'sitio').replace(/[^\w]+/g, '-').toLowerCase()}_${a.date}`); },
+  auditPdf: () => { const a = curAudit(); closeSheet(); makeReport([a], { title: 'Informe de auditoría', subtitle: `${a.siteName || ''} · ${fmtDT(a)}`, photos: true, checklist: true }, `auditoria_${(a.siteName || 'sitio').replace(/[^\w]+/g, '-').toLowerCase()}_${a.date}`); },
   repeatAudit: async () => {
     const a = curAudit(); closeSheet();
     const b = { ...JSON.parse(JSON.stringify(a)), id: uid(), sample: false, date: today(), status: 'en_progreso', findings: [], notes: '', conclusion: '', createdAt: Date.now() };
