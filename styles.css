@@ -186,3 +186,11 @@ canvas.sig{width:100%;height:180px;background:#fff;border:1px solid var(--line);
 .pvbar{display:flex;align-items:center;gap:4px;padding:calc(6px + env(safe-area-inset-top)) 6px 6px;background:var(--card);color:var(--ink);border-bottom:1px solid var(--line)}
 .pvpages{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;align-items:center;gap:10px}
 .pvpages canvas{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);display:block}
+.cam{position:fixed;inset:0;z-index:90;background:#000;display:flex;align-items:center;justify-content:center}
+.cam video{width:100%;height:100%;object-fit:contain}
+.camflash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .12s}.camflash.on{opacity:.7}
+.camtop{position:absolute;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;font-weight:600}
+.cambar{position:absolute;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-around}
+.shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:rgba(255,255,255,.35);cursor:pointer}
+.shutter:active{background:#fff}
+.camtxt{min-width:80px;min-height:48px;border:0;border-radius:24px;background:rgba(0,0,0,.5);color:#fff;font-size:16px;font-weight:600;cursor:pointer}

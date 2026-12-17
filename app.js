@@ -1,7 +1,7 @@
 /* Auditor de Campo — app de auditorías de visita (offline, PWA) */
 (() => {
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* ---------- utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -680,12 +680,12 @@ async function hydrate(root) {
   for (const img of $$('img[data-ph]', root)) { const p = await getPhoto(img.dataset.ph); if (p) img.src = p.data; }
 }
 let lastRoute = '';
-addEventListener('hashchange', () => { closeSheet(); $$('.pdfview').forEach(v => v._close()); $$('.viewer').forEach(v => v.parentNode && v.parentNode.removeChild(v)); const r = location.hash; if (r.split('/')[0] !== lastRoute.split('/')[0]) scrollTo(0, 0); lastRoute = r; render(); });
+addEventListener('hashchange', () => { if (S.draft) { S.draft = null; clearDraft(); } $$('.cam').forEach(v => v._close()); closeSheet(); $$('.pdfview').forEach(v => v._close()); $$('.viewer').forEach(v => v.parentNode && v.parentNode.removeChild(v)); const r = location.hash; if (r.split('/')[0] !== lastRoute.split('/')[0]) scrollTo(0, 0); lastRoute = r; render(); });
 const go = h => { if (location.hash.slice(1) === h) render(); else location.hash = h; };
 
 /* ---------- editor de hallazgos ---------- */
-function openFinding(a, f, isNew, onSave) {
-  S.draft = { a, f: JSON.parse(JSON.stringify(f)), isNew, added: [], onSave };
+function openFinding(a, f, isNew, onSave, itemPath) {
+  S.draft = { a, f: JSON.parse(JSON.stringify(f)), isNew, added: [], onSave, itemPath: itemPath || '' };
   const d = S.draft.f;
   const sh = openSheet(`<div class="bar"><button class="btn line" data-act="fdCancel">Cancelar</button><h3 style="text-align:center">${isNew ? 'Nuevo hallazgo' : 'Hallazgo'}</h3><button class="btn" data-act="fdSave">Guardar</button></div>
     <label class="f" style="margin-top:4px"><span>Título *</span><input data-in="fd" data-k="title" value="${esc(d.title)}" placeholder="Ej.: Extintor sin señalizar"></label>
@@ -705,9 +705,73 @@ function openFinding(a, f, isNew, onSave) {
 function renderDraftPhotos() {
   const el = $('#fdphotos'); if (!el) return;
   el.innerHTML = S.draft.f.photos.map(id => `<div class="photo"><img data-ph="${id}" data-act="viewPhoto" data-id="${id}" alt=""><button data-act="fdDelPhoto" data-id="${id}" aria-label="Quitar foto">${ic('x')}</button></div>`).join('') +
-    `<label class="addphoto">${ic('camera')}Cámara<input type="file" accept="image/*" capture="environment" data-ch="fdPhotos"></label>
+    (hasCam() ? `<button type="button" class="addphoto" data-act="fdCamera">${ic('camera')}Cámara</button>` : `<label class="addphoto">${ic('camera')}Cámara<input type="file" accept="image/*" capture="environment" data-ch="fdPhotos"></label>`) +
+    `
      <label class="addphoto">${ic('image')}Galería<input type="file" accept="image/*" multiple data-ch="fdPhotos"></label>`;
   hydrate(el);
+}
+
+/* ---------- cámara dentro de la app ----------
+   Abrir la cámara del teléfono (otra app) hace que Android cierre la app cuando falta memoria
+   y se pierde lo que se estaba cargando. Esta cámara funciona dentro de la página. */
+const hasCam = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+async function openCamera(onPhoto) {
+  const ov = document.createElement('div'); ov.className = 'cam';
+  ov.innerHTML = `<video playsinline autoplay muted></video><div class="camflash"></div>
+    <div class="camtop"><span class="camcount"></span></div>
+    <div class="cambar"><button class="camtxt" data-c>Listo</button><button class="shutter" data-s aria-label="Sacar foto"></button><button class="camtxt" data-f>Girar</button></div>`;
+  document.body.appendChild(ov);
+  const video = ov.querySelector('video'), count = ov.querySelector('.camcount');
+  let stream = null, facing = 'environment', n = 0, busy = false;
+  const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+  const close = () => { stop(); if (ov.parentNode) ov.parentNode.removeChild(ov); };
+  ov._close = close;
+  const start = async () => {
+    stop();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+    video.srcObject = stream; await video.play().catch(() => {});
+  };
+  ov.querySelector('[data-c]').onclick = close;
+  ov.querySelector('[data-f]').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start().catch(() => toast('No se pudo cambiar de cámara')); };
+  ov.querySelector('[data-s]').onclick = async () => {
+    if (busy || !video.videoWidth) return; busy = true;
+    try {
+      const max = { baja: 900, media: 1400, alta: 2000 }[S.set.photoQuality] || 1400;
+      let w = video.videoWidth, h = video.videoHeight; const k = Math.min(1, max / Math.max(w, h));
+      w = Math.round(w * k); h = Math.round(h * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(video, 0, 0, w, h);
+      const p = { id: uid(), data: c.toDataURL('image/jpeg', 0.8), w, h, createdAt: Date.now() };
+      c.width = c.height = 0;
+      await dbPut('photos', p); S.photos.set(p.id, p);
+      n++; count.textContent = plural(n, 'foto', 'fotos');
+      const fl = ov.querySelector('.camflash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 120);
+      onPhoto(p.id);
+    } catch (e) { toast('No se pudo sacar la foto'); }
+    busy = false;
+  };
+  try { await start(); }
+  catch (e) {
+    close();
+    toast('No se pudo abrir la cámara. Revisá el permiso de cámara o usá Galería.');
+  }
+}
+
+/* ---------- borrador del hallazgo (sobrevive si Android cierra la app) ---------- */
+function persistDraft() {
+  const d = S.draft; if (!d) return;
+  try { localStorage.setItem('ac-draft', JSON.stringify({ auditId: d.a.id, f: d.f, isNew: d.isNew, added: d.added, itemPath: d.itemPath || '' })); } catch (e) { /* sin espacio */ }
+}
+function clearDraft() { try { localStorage.removeItem('ac-draft'); } catch (e) { /* nada */ } }
+function restoreDraft() {
+  let d; try { d = JSON.parse(localStorage.getItem('ac-draft') || 'null'); } catch (e) { d = null; }
+  if (!d) return;
+  const a = getAudit(d.auditId); if (!a) { clearDraft(); return; }
+  if (location.hash !== '#auditoria/' + a.id) { history.replaceState(null, '', '#auditoria/' + a.id); render(); }
+  const onSave = d.itemPath ? (f => { const it = findItem(a, d.itemPath); if (it) it.findingId = f.id; }) : undefined;
+  openFinding(a, d.f, d.isNew, onSave, d.itemPath);
+  S.draft.added = d.added || [];
+  toast('Recuperamos el hallazgo que estabas cargando');
 }
 
 /* ---------- PDF ---------- */
@@ -1117,10 +1181,11 @@ const A = {
 
   newFinding: () => { const a = curAudit(); openFinding(a, { id: uid(), title: '', severity: 'media', description: '', location: '', action: '', responsible: '', due: '', photos: [], state: 'abierto', createdAt: Date.now() }, true); },
   editFinding: el => { const a = curAudit(); const f = a.findings.find(x => x.id === el.dataset.id); if (f) openFinding(a, f, false); },
-  fdSev: el => { S.draft.f.severity = el.dataset.v; $$('#fdsev button').forEach(b => b.classList.toggle('on', b.dataset.v === el.dataset.v)); },
-  fdState: el => { S.draft.f.state = el.dataset.v; $$('#fdstate button').forEach(b => b.classList.toggle('on', b.dataset.v === el.dataset.v)); },
-  fdDelPhoto: el => { S.draft.f.photos = S.draft.f.photos.filter(x => x !== el.dataset.id); renderDraftPhotos(); },
-  fdCancel: async () => { const d = S.draft; const keep = d.a.findings.find(x => x.id === d.f.id)?.photos || []; await delPhotos(d.added.filter(id => !keep.includes(id))); S.draft = null; closeSheet(); },
+  fdCamera: () => openCamera(id => { if (!S.draft) return; S.draft.added.push(id); S.draft.f.photos.push(id); persistDraft(); renderDraftPhotos(); }),
+  fdSev: el => { S.draft.f.severity = el.dataset.v; persistDraft(); $$('#fdsev button').forEach(b => b.classList.toggle('on', b.dataset.v === el.dataset.v)); },
+  fdState: el => { S.draft.f.state = el.dataset.v; persistDraft(); $$('#fdstate button').forEach(b => b.classList.toggle('on', b.dataset.v === el.dataset.v)); },
+  fdDelPhoto: el => { S.draft.f.photos = S.draft.f.photos.filter(x => x !== el.dataset.id); persistDraft(); renderDraftPhotos(); },
+  fdCancel: async () => { const d = S.draft; const keep = d.a.findings.find(x => x.id === d.f.id)?.photos || []; await delPhotos(d.added.filter(id => !keep.includes(id))); S.draft = null; clearDraft(); closeSheet(); },
   fdSave: async () => {
     const d = S.draft, f = d.f;
     if (!f.title.trim()) { toast('Poné un título al hallazgo'); $('[data-k=title]')?.focus(); return; }
@@ -1129,7 +1194,7 @@ const A = {
     else d.a.findings.push(f);
     await delPhotos(d.added.filter(p => !f.photos.includes(p)));
     d.onSave && d.onSave(f);
-    await saveAudit(d.a, true); S.draft = null; closeSheet();
+    await saveAudit(d.a, true); S.draft = null; clearDraft(); closeSheet();
     if (d.isNew && curRoute() === 'auditoria') S.ui.tab[d.a.id] = S.ui.tab[d.a.id] || 'hallazgos';
     render(); toast('Hallazgo guardado');
   },
@@ -1138,7 +1203,7 @@ const A = {
     if (!await confirmDlg('¿Eliminar hallazgo?', 'Se borrarán también sus fotos.', 'Eliminar', true)) { openFinding(d.a, d.f, false, d.onSave); S.draft.added = d.added; return; }
     const old = d.a.findings.find(x => x.id === d.f.id);
     await delPhotos([...(old?.photos || []), ...d.added]);
-    d.a.findings = d.a.findings.filter(x => x.id !== d.f.id); await saveAudit(d.a, true); S.draft = null; render(); toast('Hallazgo eliminado');
+    d.a.findings = d.a.findings.filter(x => x.id !== d.f.id); await saveAudit(d.a, true); S.draft = null; clearDraft(); render(); toast('Hallazgo eliminado');
   },
   viewPhoto: async el => {
     const p = await getPhoto(el.dataset.id); if (!p) return;
@@ -1154,7 +1219,7 @@ const A = {
     const a = curAudit(), path = el.closest('[data-path]').dataset.path, it = findItem(a, path);
     const unit = path.startsWith('e:') ? a.equipment.find(u => u.id === path.split(':')[1]) : null;
     openFinding(a, { id: uid(), title: it.text, severity: 'media', description: it.comment || '', location: unit ? [unit.name, unit.location].filter(Boolean).join(' · ') : '', action: '', responsible: '', due: '', photos: [], state: 'abierto', createdAt: Date.now() }, true,
-      f => { it.findingId = f.id; });
+      f => { it.findingId = f.id; }, path);
   },
   addUnit: async () => {
     const a = curAudit();
@@ -1296,7 +1361,7 @@ const I = {
   wiz: el => { S.ui.wiz[el.dataset.k] = el.value; },
   af: el => { const a = curAudit(); a[el.dataset.k] = el.value; saveAudit(a); },
   cmt: el => { const a = curAudit(); findItem(a, el.closest('[data-path]').dataset.path).comment = el.value; saveAudit(a); },
-  fd: el => { S.draft.f[el.dataset.k] = el.value; },
+  fd: el => { S.draft.f[el.dataset.k] = el.value; persistDraft(); },
   set: el => { S.set[el.dataset.k] = el.value; saveSettings(); },
   tplName: el => { const t = S.templates.find(x => x.id === location.hash.split('/')[1]); t.name = el.value; clearTimeout(t._t); t._t = setTimeout(() => saveTpl({ ...t, _t: undefined }), 300); },
   tplItem: el => { const t = S.templates.find(x => x.id === location.hash.split('/')[1]); t.items.find(i => i.id === el.dataset.id).text = el.value; clearTimeout(t._t); t._t = setTimeout(() => saveTpl({ ...t, _t: undefined }), 300); }
@@ -1310,7 +1375,7 @@ const C = {
   rep: el => { const r = S.ui.rep; r[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; if (el.dataset.k === 'from' || el.dataset.k === 'to') r.preset = ''; render(); },
   fdPhotos: async el => {
     const files = [...el.files]; el.value = '';
-    for (const f of files) { try { const id = await fileToPhoto(f); S.draft.added.push(id); S.draft.f.photos.push(id); renderDraftPhotos(); } catch (e) { toast(e.message); } }
+    for (const f of files) { try { const id = await fileToPhoto(f); S.draft.added.push(id); S.draft.f.photos.push(id); persistDraft(); renderDraftPhotos(); } catch (e) { toast(e.message); } }
   },
   logo: async el => {
     const f = el.files[0]; if (!f) return;
@@ -1377,7 +1442,7 @@ async function load() {
     $('#view').innerHTML = `<div class="empty"><h3>No se pudo abrir el almacenamiento</h3><p>${esc(e.message)}</p><p>Probá abrir la app en Chrome o Safari, fuera del modo incógnito.</p></div>`;
     return;
   }
-  applyTheme(); lastRoute = location.hash; render(); showLock();
+  applyTheme(); lastRoute = location.hash; render(); restoreDraft(); showLock();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 })();
 })();
